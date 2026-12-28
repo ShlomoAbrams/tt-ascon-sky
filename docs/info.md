@@ -20,7 +20,7 @@ The hardware is partitioned into three modules:
    - **Constant Addition Layer (`p_C`)**: XORs an 8-bit round constant (`{~i, i}`) into `S2[7:0]`.
    - **Substitution Layer (`p_S`)**: Applies 64 parallel 5-bit S-boxes across all 64 bit-columns of `S0..S4` using boolean bit-sliced equations.
    - **Linear Diffusion Layer (`p_L`)**: Applies the specification's 64-bit circular right rotations (`ROTR`) to each word `S0..S4`.
-2. **`ascon_encryption.v`**: An 8-state Finite State Machine (FSM) controlling the four AEAD phases:
+2. **`ascon_core.v`**: An 8-state Finite State Machine (FSM) controlling the four AEAD phases:
    - **Initialization (`I_NONCE` -> `I_KEY` -> `I_PERMUTATE`)**: Loads the 128-bit Nonce and 64-bit `IV` (`0x00001000808c0001`), loads and saves the 128-bit Key, runs 12 permutation rounds (`p12`), and XORs the Key into capacity words `S3, S4`.
    - **Associated Data (`AD_LOAD` -> `AD_PERMUTATE`)**: Absorbs arbitrary-length Associated Data (AD) in 128-bit blocks with 8 permutation rounds (`p8`) per block, or skips directly to Plaintext when `ad_empty = 1`. Automatically applies `0x80` byte padding on the final block and flips the domain-separation bit `S4[0]`.
    - **Plaintext Encryption (`PT_LOAD` -> `PT_PERMUTATE`)**: Absorbs 128-bit Plaintext (PT) blocks, outputs truncated Ciphertext (CT) blocks, and runs 8 permutation rounds (`p8`) for intermediate blocks.
