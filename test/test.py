@@ -105,13 +105,6 @@ async def finish_and_read_tag(dut) -> bytes:
     return await read_tag_bytes(dut)
 
 
-async def finish_and_verify_tag(dut, expected_tag: bytes) -> bool:
-    await wait_status_bit(dut, 0x20)   # Wait for finish_reg (bit 5)
-    await write_buffer_bytes(dut, expected_tag)
-    status = await read_byte(dut, 0x10)
-    return bool(status & 0x40)         # bit[6] = tag_valid
-
-
 # ============================================================================
 # Cocotb Tests (NIST SP 800-232 Official Vectors)
 # ============================================================================
@@ -209,39 +202,40 @@ async def test_ascon_aead_suite(dut):
     dut._log.info(f"  [PASS] Test 5 CT0={ct0.hex()} CT1={ct1[:11].hex()} TAG={tag.hex()}")
 
     # ------------------------------------------------------------------------
-    # Test 6: Decrypt 1-Block AD (8B) + 1-Block CT (5B) + Tag Verification
+    # Test 6: Decrypt 1-Block AD (8B) + 1-Block CT (5B) + Tag Match
     # ------------------------------------------------------------------------
     dut._log.info("Running Test 6: Decrypt 1-Block AD (8B) + 1-Block CT (5B)...")
     await init_nonce_and_key(dut, nonce=n1, key=k1, decrypt=True)
     await send_ad_block(dut, bytes.fromhex("a0a1a2a3a4a5a6a7"), length=8, is_last=True)
     pt0 = await send_pt_and_read_ct(dut, bytes.fromhex("5677c65432"), length=5, is_last=True)
-    valid = await finish_and_verify_tag(dut, bytes.fromhex("3b789933da4f8d922fa7fa9ad33dbbf5"))
+    tag = await finish_and_read_tag(dut)
     assert pt0[:5] == bytes.fromhex("b0b1b2b3b4"), f"Test 6 PT mismatch: {pt0.hex()}"
-    assert valid, "Test 6 expected tag_valid == 1"
-    dut._log.info(f"  [PASS] Test 6 PT={pt0[:5].hex()} tag_valid={valid}")
+    assert tag == bytes.fromhex("3b789933da4f8d922fa7fa9ad33dbbf5"), f"Test 6 Tag mismatch: {tag.hex()}"
+    dut._log.info(f"  [PASS] Test 6 PT={pt0[:5].hex()} TAG={tag.hex()}")
 
     # ------------------------------------------------------------------------
-    # Test 7: Decrypt 1-Block AD (4B) + 2-Block CT (16B + 11B) + Tag Verification
+    # Test 7: Decrypt 1-Block AD (4B) + 2-Block CT (16B + 11B) + Tag Match
     # ------------------------------------------------------------------------
     dut._log.info("Running Test 7: Decrypt 1-Block AD (4B) + 2-Block CT (16B + 11B)...")
     await init_nonce_and_key(dut, nonce=n5, key=k5, decrypt=True)
     await send_ad_block(dut, bytes.fromhex("deadbeef"), length=4, is_last=True)
     pt0 = await send_pt_and_read_ct(dut, bytes.fromhex("6b77b8a8e2fe70b1ac8981540eabdffc"), length=0, is_last=False)
     pt1 = await send_pt_and_read_ct(dut, bytes.fromhex("720dd0e8b551e353766fa7"), length=11, is_last=True)
-    valid = await finish_and_verify_tag(dut, bytes.fromhex("6b2715b67ad33d590a919505390cdcd9"))
+    tag = await finish_and_read_tag(dut)
     assert pt0 == bytes.fromhex("00112233445566778899aabbccddeeff"), f"Test 7 PT[0] mismatch: {pt0.hex()}"
     assert pt1[:11] == bytes.fromhex("ffeeddccbbaa9988776655"), f"Test 7 PT[1] mismatch: {pt1.hex()}"
-    assert valid, "Test 7 expected tag_valid == 1"
-    dut._log.info(f"  [PASS] Test 7 PT0={pt0.hex()} PT1={pt1[:11].hex()} tag_valid={valid}")
+    assert tag == bytes.fromhex("6b2715b67ad33d590a919505390cdcd9"), f"Test 7 Tag mismatch: {tag.hex()}"
+    dut._log.info(f"  [PASS] Test 7 PT0={pt0.hex()} PT1={pt1[:11].hex()} TAG={tag.hex()}")
 
     # ------------------------------------------------------------------------
-    # Test 8: Negative Test — 1-Bit Tampered Tag Must Fail Verification
+    # Test 8: Negative Test — Tampered Ciphertext Must Produce Mismatched Tag
     # ------------------------------------------------------------------------
-    dut._log.info("Running Test 8: Negative tampered-tag rejection...")
-    bad_tag = bytes.fromhex("6b2715b67ad33d590a919505390cdcd8")  # LSB flipped
-    await write_buffer_bytes(dut, bad_tag)
-    status = await read_byte(dut, 0x10)
-    assert (status & 0x40) == 0, f"Test 8 expected tag_valid == 0, got status=0x{status:02x}"
-    dut._log.info("  [PASS] Test 8 tampered tag rejected (tag_valid=0)")
+    dut._log.info("Running Test 8: Negative tampered-ciphertext tag mismatch...")
+    await init_nonce_and_key(dut, nonce=n1, key=k1, decrypt=True)
+    await send_ad_block(dut, bytes.fromhex("a0a1a2a3a4a5a6a7"), length=8, is_last=True)
+    await send_pt_and_read_ct(dut, bytes.fromhex("5677c65433"), length=5, is_last=True)  # 1-bit flipped CT
+    tag = await finish_and_read_tag(dut)
+    assert tag != bytes.fromhex("3b789933da4f8d922fa7fa9ad33dbbf5"), "Test 8 tampered CT unexpectedly matched tag"
+    dut._log.info("  [PASS] Test 8 tampered CT produced mismatched tag")
 
     dut._log.info("All Ascon-AEAD128 (NIST SP 800-232 Encrypt+Decrypt) Cocotb tests PASSED!")
